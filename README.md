@@ -27,6 +27,10 @@ DSH 自己的 compaction 只有 `ctx.compaction.{compactIfNeeded,compactNow,comp
 
 - 不写 bili 的配置文件，不改 `billion-context.json`
 - 预检只读 `index.db`（`node:sqlite` readOnly），写 `.chk` 仅在 `ok:true` 时
+## 已知现象：多会话同时运行可能出现「假红」
+
+DSH 同时跑多个会话时，多个请求并发占用 bili 代理，health 探测可能超过 1500ms → 灯变红。这是**假红**：只影响红灯的准确性，**不影响绿灯判定**——绿灯仍只在 200 且 `body.ok===true` 时才亮，不会假绿。下游判「可以发接续 / 可以重启」以 `light === "green"` 为准，别把红灯当成「bili 一定不可用」。
+
 ## 给别的插件用：state.json
 
 `D:\.dsh\bili-light\state.json`（host 每 5s 探一次 health 后**每次都写**，所以 `updatedAt` / `health.at` 可当新鲜度用）：
