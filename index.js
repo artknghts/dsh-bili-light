@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { readState, writeState, logLine } from './scripts/state.mjs';
+import { createEngramTracker } from './scripts/engram.mjs';
 
 export const name = 'dsh-bili-light';
 export const inject = ['webServer'];
@@ -22,17 +23,23 @@ export function apply(ctx) {
   let health = { ok: false, status: 0, ms: 0, at: 0 };
   let checking = null; // { since, trigger }
   let lastStateJson = '';
+  const engram = createEngramTracker();
 
   function snapshot() {
     const st = readState();
     const isChecking = !!checking || !!st.checking;
+    const en = engram.state();
+    const consolidating = !!en.consolidating;
     const fresh = !!health.at && (Date.now() - health.at) <= 30000;
     const busy = health.ok && health.ms > HEALTH_BUSY_MS;
-    const light = isChecking ? 'yellow' : (!fresh || !health.ok ? 'red' : (busy ? 'yellow' : 'green'));
+    // 红 > 黄 > 绿：整理进行中直接红灯（restart 插件等绿灯自动发送时会被挡住）；其次预检黄灯；其次 health 判定
+    const light = consolidating ? 'red' : (isChecking ? 'yellow' : (!fresh || !health.ok ? 'red' : (busy ? 'yellow' : 'green')));
     return {
       light,
       busy,
       checking: isChecking,
+      consolidating,
+      consolidationSince: consolidating ? en.since : null,
       checkStartedAt: checking ? checking.since : st.checkStartedAt || null,
       checkTrigger: checking ? checking.trigger : st.checkTrigger || null,
       check: st.check || st.lastCheck || null,
@@ -44,8 +51,25 @@ export function apply(ctx) {
   function persist() {
     const s = snapshot();
     // 每次都写（每 5s 一轮）：state.json 的 updatedAt / health.at 就是给下游（如 dsh-restart）判新鲜度的依据。
-    writeState({ light: s.light, checking: s.checking, check: s.check, health: s.health });
+    writeState({ light: s.light, checking: s.checking, consolidating: s.consolidating, consolidationSince: s.consolidationSince, check: s.check, health: s.health });
     return s;
+  }
+
+  // 每秒盯一次 engram 整理（只在预定时刻/整理中才真的探库），状态变化立刻写盘+记日志
+  function engramTick() {
+    try {
+      const prev = engram.state();
+      const was = !!prev.consolidating;
+      const prevDone = prev.lastDoneAt;
+      const prevTimeout = prev.lastTimeoutAt;
+      const st = engram.tick();
+      if (was !== st.consolidating) {
+        if (st.consolidating) logLine('engram CONSOLIDATING since=' + st.since + ' baselineSeq=' + st.baselineSeq);
+        else if (st.lastDoneAt !== prevDone) logLine('engram consolidation done at=' + st.lastDoneAt);
+        else if (st.lastTimeoutAt !== prevTimeout) logLine('engram consolidation timeout at=' + st.lastTimeoutAt);
+        persist();
+      }
+    } catch {}
   }
 
   function probeHealth() {
@@ -104,7 +128,8 @@ export function apply(ctx) {
     tick();
     const t1 = setInterval(tick, 5000);
     const t2 = setInterval(() => { try { persist(); } catch {} }, 5000);
-    return () => { clearInterval(t1); clearInterval(t2); };
+    const t3 = setInterval(engramTick, 1000);
+    return () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); };
   }, 'bili-light: health poll');
 
   ctx.effect(() => ctx.webServer.register({

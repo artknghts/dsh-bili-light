@@ -1,6 +1,6 @@
 {
   "name": "dsh-bili-light",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "DSH 插件：输入框工具栏红绿灯（灯色 = billion-context 压缩代理 /__bili/health）+ 空档预检（PRAGMA quick_check → index.db.chk）。依赖已安装的 billion-context 压缩代理。",
   "type": "module",
   "main": "./index.js",

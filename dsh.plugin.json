@@ -1,6 +1,6 @@
 {
   "name": "dsh-bili-light",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "bili 压缩代理红绿灯 + 空档预检（方案 A）；依赖 billion-context 压缩代理",
   "entry": {
     "name": "dsh-bili-light",

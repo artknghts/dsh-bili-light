@@ -1,6 +1,6 @@
 # dsh-bili-light
 
-DSH 插件：输入框右下工具栏（麦克风旁）的一颗红绿灯 + 空档预检。
+DSH 插件：输入框右下工具栏（麦克风旁）的一颗红绿灯 + 空档预检。灯也会为 dsh-engram 的闭馆整理（consolidation）报红：整理进行中 → 红灯，整理结束自动恢复。
 
 ## 依赖声明
 
@@ -21,6 +21,7 @@ DSH 自己的 compaction 只有 `ctx.compaction.{compactIfNeeded,compactNow,comp
 - `lib/client.js` —— 浏览器半边：`conversation.input.right`（order 31）上的圆点；每 4s 取 `/bili-light/state`
 - `scripts/precheck.mjs` —— 对 `index.db` 跑 `PRAGMA quick_check` 并写 `index.db.chk`
 - `scripts/watchdog.mjs` —— DSH 退出后 detached 跑一次 precheck（`--parent <pid> --grace 8000`）
+- `scripts/engram.mjs` —— 只读 `dsh-engram` 的 `user.db`，跟随它的自动整理定时器（启动后 `startupDelayMs` 一次，之后每 24 小时）判断是否处于整理：到达预定时刻时用与 engram 相同的 `op_log` 判据看有没有内容变更（有变更才会真跑），整理收尾会写一行 `op='consolidation'` 的汇总，看到新汇总行就解除；默认 10 分钟超时兜底。**只认自动整理**，手动 `POST /api/engram/consolidate` 看不到开始时刻，不覆盖。
 - `scripts/state.mjs`、`scripts/selftest.mjs`、`scripts/client-selftest.mjs`
 
 ## 红线
@@ -37,13 +38,17 @@ DSH 同时跑多个会话时，多个请求并发占用 bili 代理，health 探
 
 | 字段 | 含义 |
 | --- | --- |
-| `light` | `green` / `yellow`（预检在跑，或代理忙 >1500ms）/ `red`（不通 / 非 200 / body.ok 非 true / 超 30s 没探测） |
+| `light` | `green` / `yellow`（预检在跑，或代理忙 >1500ms）/ `red`（不通 / 非 200 / body.ok 非 true / 超 30s 没探测 / **engram 整理中**） |
 | `checking` | 空档预检是否在跑（true 时别重启 / 别发接续） |
+| `consolidating` | `dsh-engram` 自动闭馆整理是否在进行中（true 时 `light` 必为 `red`；结束自动恢复） |
+| `consolidationSince` | 本次整理开始时刻（ms）；不整理时为 `null` |
 | `health.ok` | HTTP 200 且 `body.ok===true` |
 | `health.ms` `health.at` `health.status` `health.bodyOk` | 探测耗时 / 时刻 / 状态码 / body 判定 |
 | `check` / `lastCheck` | `{at, ms, ok, wrote, trigger, detail, chk}` 最近一次 precheck 结果 |
 | `updatedAt` | 最近一次写入时间（每 5s 刷新） |
 
 下游判「可以发接续 / 可以重启」的最小条件：`light === "green" && checking === false && Date.now() - updatedAt < 20000`。
+
+优先级：整理中（红）> 预检中（黄）> 代理 health 判定。所以 `dsh-restart` 等绿灯自动发送时，整理期间会被红灯挡住。
 
 （HTTP 路由 `GET /bili-light/state` 需要 DSH 的 bearer 鉴权，其它本地进程直接读 state.json 更省事。）
