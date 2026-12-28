@@ -2,6 +2,13 @@
 
 DSH 插件：输入框右下工具栏（麦克风旁）的一颗红绿灯 + 空档预检。灯也会为 dsh-engram 的闭馆整理（consolidation）报红：整理进行中 → 红灯，整理结束自动恢复。
 
+## 本次修改对应的插件：dsh-engram
+
+- 被观测的插件：**dsh-engram**（包名 `@kenz1117/dsh-engram`，记忆宫殿/闭馆整理插件）的**自动闭馆整理（consolidation）**。
+- 读的是它自己的数据文件 `D:\.dsh\engram\user.db` 的 `op_log` 表（只读，不写）：用给它配的定时器（`cordis.patch.yml` 里 `consolidation.enabled` / `startupDelayMs`）推算整理时刻，按它的变更判据（上一行 `op='consolidation'` 之后有没有 watched ops）判断这次会不会真跑，看到它收尾写出的新 `op='consolidation'` 汇总行即解除红灯。
+- 只覆盖它的**自动整理**；dsh-engram 面板/接口手动触发的 `POST /api/engram/consolidate` 没有「开始」信号，不在本插件检测范围。
+- 红绿灯本身仍以 billion-context（bili）代理的 health 为主线；dsh-engram 只是本次新增的第二个红灯来源，见下文 state.json 字段 `consolidating`。
+
 ## 依赖声明
 
 **本插件是 billion-context（bili）压缩代理的附属件**，只读它的本地 HTTP 端点，不修改 bili 任何文件：
